@@ -336,9 +336,16 @@ function classifySync(path: string, opts: SyncableOptions = {}): SyncableReason 
   const segments = path.split('/');
   if (segments.some(p => !pruneDir(p))) return 'pruned-dir';
 
-  // Skip meta files that aren't pages
+  // Skip meta files that aren't pages.
+  // LOCAL PATCH (Pascal Wagner, 2026-05-07; re-applied 2026-06-03 onto upstream's
+  // SYNC_SKIP_FILES + classifySync structure): allow nested `index.md` files.
+  // Pascal's wiki uses directory-style plans (e.g. `gyc/product/plans/foo/index.md`)
+  // where `index.md` IS the canonical page (slug normalized to the parent dir in
+  // `slugifyPath`). Only the repo-root `index.md` is still skipped (the wiki home).
   const basename = segments[segments.length - 1] || '';
-  if ((SYNC_SKIP_FILES as readonly string[]).includes(basename)) return 'metafile';
+  const skipFiles = (SYNC_SKIP_FILES as readonly string[]).filter((f) => f !== 'index.md');
+  if (skipFiles.includes(basename)) return 'metafile';
+  if (basename === 'index.md' && !path.includes('/')) return 'metafile';
 
   if (opts.include && opts.include.length > 0 && !matchesAnyGlob(path, opts.include)) return 'include-glob-miss';
   if (opts.exclude && opts.exclude.length > 0 && matchesAnyGlob(path, opts.exclude)) return 'exclude-glob-hit';
@@ -413,6 +420,8 @@ export function slugifyPath(filePath: string): string {
   let path = filePath.replace(/\.mdx?$/i, '');
   path = path.replace(/\\/g, '/');
   path = path.replace(/^\.?\//, '');
+  // LOCAL PATCH (Pascal Wagner, 2026-05-07): treat `dir/index` as `dir`.
+  if (path.endsWith('/index')) path = path.slice(0, -'/index'.length);
   return path.split('/').map(slugifySegment).filter(Boolean).join('/');
 }
 

@@ -94,9 +94,13 @@ const DIR_PATTERN = '(?:people|companies|meetings|concepts|deal|civic|project|pr
  *
  * The regex permits an optional `../` prefix (any number) and an optional
  * `.md` suffix so the same function works for both filesystem and DB content.
+ *
+ * LOCAL PATCH (Pascal Wagner, 2026-05-07): also accept optional prefix dirs
+ * before the entity dir, so links like `shared/people/reza-rastegar.md` and
+ * `gyc/companies/dlp-capital.md` are matched.
  */
 const ENTITY_REF_RE = new RegExp(
-  `\\[([^\\]]+)\\]\\((?:\\.\\.\\/)*(${DIR_PATTERN}\\/[^)\\s]+?)(?:\\.md)?\\)`,
+  `\\[([^\\]]+)\\]\\((?:\\.\\.\\/)*((?:[a-z][a-z0-9-]*\\/)*?${DIR_PATTERN}\\/[^)\\s]+?)(?:\\.md)?\\)`,
   'g',
 );
 
@@ -525,7 +529,7 @@ export async function extractPageLinks(
   // Code blocks are stripped first — slugs in code samples are not real refs.
   const strippedContent = stripCodeBlocks(content);
   const bareRe = new RegExp(
-    `\\b(${DIR_PATTERN}\\/[a-z0-9][a-z0-9/-]*[a-z0-9])\\b`,
+    `\\b((?:[a-z][a-z0-9-]*\\/)*?${DIR_PATTERN}\\/[a-z0-9][a-z0-9/-]*[a-z0-9])\\b`,
     'g',
   );
   let m: RegExpExecArray | null;

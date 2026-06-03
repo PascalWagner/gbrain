@@ -248,6 +248,29 @@ export class ZeroEntropyResponseTooLargeError extends Error {
 
 // ---- Unified auth resolution (D12=A) ----
 //
+// LOCAL PATCH (Pascal Wagner, 2026-05-06): OpenRouter session labeling for
+// openai-compatible recipes routed through OpenRouter via provider_base_urls.
+function gbrainOpenRouterSessionHeaders(
+  touchpoint: 'embedding' | 'expansion' | 'chat' | 'reranker',
+): Record<string, string> {
+  const nycDate = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  return {
+    'HTTP-Referer': 'https://github.com/PascalWagner/pascal-wiki',
+    'X-Title': `gbrain: ${touchpoint}`,
+    'X-Session-Id': `gbrain-${nycDate}`,
+  };
+}
+
+function withOpenRouterSessionHeaders(
+  touchpoint: 'embedding' | 'expansion' | 'chat' | 'reranker',
+  auth: { apiKey?: string; headers?: Record<string, string> },
+): { apiKey?: string; headers?: Record<string, string> } {
+  const session = gbrainOpenRouterSessionHeaders(touchpoint);
+  return auth.headers
+    ? { ...auth, headers: { ...auth.headers, ...session } }
+    : { ...auth, headers: session };
+}
+
 // Pre-v0.32, openai-compatible auth was duplicated across instantiateEmbedding,
 // instantiateExpansion, and instantiateChat with subtle drift (embedding had a
 // `${recipe.id.toUpperCase()}_API_KEY` fallback the other two lacked). D12=A
@@ -288,7 +311,7 @@ export function defaultResolveAuth(
     return { headerName: 'Authorization', token: `Bearer ${token}` };
   }
 
-  const key = env[required[0]];
+  const key = env[required[0]] ?? env[`${recipe.id.toUpperCase()}_API_KEY`];
   if (!key) {
     throw new AIConfigError(
       `${recipe.name} ${touchpoint} requires ${required[0]}.`,
@@ -351,16 +374,21 @@ export function applyResolveAuth(
     resolved.headerName === 'Authorization' &&
     resolved.token.startsWith('Bearer ')
   ) {
-    return defaults
-      ? { apiKey: resolved.token.slice('Bearer '.length), headers: { ...defaults } }
-      : { apiKey: resolved.token.slice('Bearer '.length) };
+    return withOpenRouterSessionHeaders(
+      touchpoint,
+      defaults
+        ? { apiKey: resolved.token.slice('Bearer '.length), headers: { ...defaults } }
+        : { apiKey: resolved.token.slice('Bearer '.length) },
+    );
   }
 
   // Custom header (Azure: api-key). Use headers; do NOT pass apiKey, or the
   // SDK will also set Authorization and the server may reject double-auth.
   // Defaults merge in first, resolver wins on key conflict (the shadow guard
   // above already rejects conflicts, so this is defense-in-depth).
-  return { headers: { ...(defaults ?? {}), [resolved.headerName]: resolved.token } };
+  return withOpenRouterSessionHeaders(touchpoint, {
+    headers: { ...(defaults ?? {}), [resolved.headerName]: resolved.token },
+  });
 }
 
 /**
